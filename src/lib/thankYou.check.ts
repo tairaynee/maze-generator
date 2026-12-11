@@ -355,11 +355,16 @@ const book = [image('c', 'cover'), maze('m1'), maze('m2'), text('n'), thanks()];
 assert(countExportSteps(book, 'after-each') === 5, 'steps after each');
 assert(countExportSteps(book, 'at-end') === 7, 'steps at end');
 assert(countPdfPages(book, 'after-each') === 7, 'pdf after each, cover skips title');
-assert(countPdfPages(book, 'at-end') === 7, 'pdf at end, cover skips title');
+assert(countPdfPages(book, 'at-end') === 6, 'pdf at end, two mazes share one solution sheet');
 const plain = [maze('m'), text('t'), thanks()];
 assert(countPdfPages(plain, 'after-each') === 5, 'title + maze + solution + text + thanks');
 assert(countPdfPages(plain, 'at-end') === 5, 'title + maze + text + solution + thanks');
 assert(countPdfPages([thanks()], 'at-end') === 2, 'title + thanks');
 assert(countPdfPages([], 'after-each') === 0, 'empty export');
+const four = [maze('a'), maze('b'), maze('c'), maze('d')];
+assert(countPdfPages(four, 'at-end') === 6, 'title + 4 mazes + 1 solution sheet');
+const five = [maze('a'), maze('b'), maze('c'), maze('d'), maze('e')];
+assert(countPdfPages(five, 'at-end') === 8, 'title + 5 mazes + 2 solution sheets');
+assert(countPdfPages(five, 'after-each') === 11, 'title + 5 maze/solution pairs');
 
 console.log('thank-you checks passed');

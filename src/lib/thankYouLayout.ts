@@ -1,6 +1,8 @@
 /** Pure layout for the thank-you end page. No DOM, so trim math can be checked
  *  without a browser. Drawing lives in thankYou.ts. */
 
+import { SOLUTIONS_PER_PAGE } from './bookLayout';
+
 export interface ThankYouCopy {
   heading: string;
   intro: string;
@@ -662,8 +664,9 @@ export function applyEndPage<T extends { kind: string }>(
   return [...rest, existing ?? create()];
 }
 
-/** Progress steps for PDF export. A thank-you page counts once. Solutions
- *  grouped at the back count separately; solutions after each maze do not. */
+/** Progress steps for PDF export. A thank-you page counts once. Each solution
+ *  grouped at the back counts as its own step, even when four share a sheet.
+ *  Solutions printed after each maze do not add a step. */
 export function countExportSteps(
   pages: readonly { kind: string }[],
   mode: 'after-each' | 'at-end',
@@ -674,7 +677,8 @@ export function countExportSteps(
 }
 
 /** Sheets in the PDF, including the generated title page when there is no
- *  lead cover. Empty input is an empty file. */
+ *  lead cover. Solutions grouped at the back share a sheet, four to a page
+ *  (the last sheet may have fewer). Empty input is an empty file. */
 export function countPdfPages(
   pages: readonly { kind: string; role?: string }[],
   mode: 'after-each' | 'at-end',
@@ -685,6 +689,6 @@ export function countPdfPages(
   for (const page of pages) if (page.kind === 'maze') mazes += 1;
   const others = pages.length - mazes;
   const mazeSheets = mazes * (mode === 'after-each' ? 2 : 1);
-  const solutionSection = mode === 'at-end' ? mazes : 0;
+  const solutionSection = mode === 'at-end' ? Math.ceil(mazes / SOLUTIONS_PER_PAGE) : 0;
   return (leadCover ? 0 : 1) + mazeSheets + solutionSection + others;
 }
