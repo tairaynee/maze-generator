@@ -43,6 +43,10 @@ const LEVELS = [
   { name: 'Insane', cols: 124 },
 ];
 
+/** New books start at the hardest density, 101 mazes, solutions at the back. */
+const DEFAULT_LEVEL = LEVELS.length - 1;
+const DEFAULT_COUNT = 101;
+
 type Status = 'idle' | 'loading' | 'ready' | 'error';
 interface Progress {
   label: string;
@@ -72,8 +76,8 @@ function insertBeforeEnd(arr: BookPage[], index: number, items: BookPage[]): Boo
 export default function App() {
   const [initialEnd] = useState(loadEndPageSetting);
   const [keyword, setKeyword] = useState('animals');
-  const [level, setLevel] = useState(1);
-  const [count, setCount] = useState(30);
+  const [level, setLevel] = useState(DEFAULT_LEVEL);
+  const [count, setCount] = useState(DEFAULT_COUNT);
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
@@ -84,7 +88,7 @@ export default function App() {
   );
   const [page, setPage] = useState(0);
   const [endPreview, setEndPreview] = useState('');
-  const [solMode, setSolMode] = useState<SolutionMode>('after-each');
+  const [solMode, setSolMode] = useState<SolutionMode>('at-end');
   const [pageSize, setPageSize] = useState<PageSize>('6x9');
   const [showSolution, setShowSolution] = useState(false);
   const [userPath, setUserPath] = useState<number[]>([]);
@@ -704,7 +708,7 @@ export default function App() {
               onChange={(e) => setSolMode(e.target.value as SolutionMode)}
             >
               <option value="after-each">after each maze</option>
-              <option value="at-end">all at the back</option>
+              <option value="at-end">at the back, 4 per page</option>
             </select>
           </label>
           <label className="sel">

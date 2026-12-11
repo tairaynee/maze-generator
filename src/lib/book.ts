@@ -1,10 +1,11 @@
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { generateMaze, type Maze } from './maze';
-import { renderToCanvas } from './render';
+import { MARGIN_CELLS, renderToCanvas, type SolutionPaint } from './render';
 import { fetchMarkers, type Markers } from './markers';
 import { fetchSilhouette, maskGrid, resetCatalogClaims } from './shape';
 import { baseSubjectFor, displaySubjectFor, subjectFor } from './themes';
+import { containBox, puzzleSubtitle, SOLUTIONS_PER_PAGE, solutionFrames } from './bookLayout';
 import { countExportSteps, type ThankYouCopy } from './thankYouLayout';
 import { renderThankYouPage } from './thankYou';
 
@@ -820,6 +821,81 @@ function isLeadCover(pages: BookPage[]): boolean {
   return !!first && first.kind === 'image' && first.role === 'cover';
 }
 
+/** Wall and path strokes that stay visible once a solution is scaled into
+ *  a quadrant. Full-page mazes keep the default strokes. */
+function solutionPaint(
+  maze: Maze,
+  cell: number,
+  frame: { imageMaxW: number; imageMaxH: number },
+): SolutionPaint {
+  const spanW = maze.bbox.maxC - maze.bbox.minC + 1 + MARGIN_CELLS * 2;
+  const spanH = maze.bbox.maxR - maze.bbox.minR + 1 + MARGIN_CELLS * 2;
+  const ptPerPx = Math.min(
+    frame.imageMaxW / (spanW * cell),
+    frame.imageMaxH / (spanH * cell),
+  );
+  const defaultWall = Math.max(1.5, cell * 0.26);
+  // Keep a dark wall and a path that sits inside the corridor, so a
+  // quadrant-sized maze still reads as a route rather than a solid blob.
+  const lineWidth = Math.min(cell * 0.32, Math.max(defaultWall, 0.55 / ptPerPx));
+  const solutionWidth = Math.min(cell * 0.38, Math.max(lineWidth * 1.15, 0.7 / ptPerPx));
+  return {
+    lineWidth,
+    solutionWidth,
+    solutionColor: 'rgba(2, 132, 199, 0.92)',
+  };
+}
+
+function solutionRenderCell(
+  maze: Maze,
+  frame: { imageMaxW: number; imageMaxH: number },
+): number {
+  const span = Math.max(
+    maze.bbox.maxC - maze.bbox.minC + 1 + MARGIN_CELLS * 2,
+    maze.bbox.maxR - maze.bbox.minR + 1 + MARGIN_CELLS * 2,
+  );
+  const longest = Math.max(frame.imageMaxW, frame.imageMaxH);
+  const px = (longest / 72) * 280;
+  return Math.max(4, Math.min(12, Math.ceil(px / span)));
+}
+
+function placeSolutionPage(
+  pdf: jsPDF,
+  tiles: { canvas: HTMLCanvasElement; label: string }[],
+) {
+  const pw = pdf.internal.pageSize.getWidth();
+  const ph = pdf.internal.pageSize.getHeight();
+  const frames = solutionFrames(pw, ph, tiles.length);
+  pdf.setTextColor(20, 24, 32);
+  pdf.setFont('helvetica', 'bold');
+  for (let i = 0; i < tiles.length; i++) {
+    const frame = frames[i];
+    const tile = tiles[i];
+    let size = frame.labelSize;
+    pdf.setFontSize(size);
+    while (size > 8 && pdf.getTextWidth(tile.label) > frame.cellW - 8) {
+      size -= 0.5;
+      pdf.setFontSize(size);
+    }
+    pdf.text(tile.label, frame.labelX, frame.labelY, { align: 'center' });
+    const fit = containBox(
+      { x: frame.imageX, y: frame.imageY, w: frame.imageMaxW, h: frame.imageMaxH },
+      tile.canvas.width,
+      tile.canvas.height,
+    );
+    pdf.addImage(
+      tile.canvas.toDataURL('image/png'),
+      'PNG',
+      fit.x,
+      fit.y,
+      fit.w,
+      fit.h,
+      undefined,
+      'FAST',
+    );
+  }
+}
+
 export async function buildBookPdf(
   pages: BookPage[],
   keyword: string,
@@ -838,9 +914,6 @@ export async function buildBookPdf(
   const name = titleCase(keyword);
   const CELL = 18;
   const mazeCount = pages.filter((p) => p.kind === 'maze').length;
-  const textCount = pages.filter((p) => p.kind === 'text').length;
-  const imageCount = pages.filter((p) => p.kind === 'image').length;
-  const thankCount = pages.filter((p) => p.kind === 'thank-you').length;
   // A cover image left on page 1 replaces the generated title page.
   const leadCover = isLeadCover(pages);
 
@@ -850,20 +923,11 @@ export async function buildBookPdf(
     const coverSub = Math.min(16, pw * 0.038);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(coverTitle);
+    pdf.setTextColor(20, 24, 32);
     pdf.text(`${name} Mazes`, pw / 2, ph * 0.42, { align: 'center' });
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(coverSub);
-    const coverBits: string[] = [];
-    if (mazeCount) coverBits.push(`${mazeCount} puzzle${mazeCount === 1 ? '' : 's'}`);
-    if (textCount) coverBits.push(`${textCount} text page${textCount === 1 ? '' : 's'}`);
-    if (imageCount) coverBits.push(`${imageCount} image page${imageCount === 1 ? '' : 's'}`);
-    if (thankCount) coverBits.push('thank-you page');
-    if (mazeCount) {
-      coverBits.push(
-        `solutions ${mode === 'after-each' ? 'after each maze' : 'at the back'}`,
-      );
-    }
-    const subtitle = coverBits.join('  ·  ') || 'Maze book';
+    const subtitle = puzzleSubtitle(mazeCount);
     pdf.text(
       asLines(pdf.splitTextToSize(subtitle, pw * 0.8)),
       pw / 2,
@@ -873,8 +937,8 @@ export async function buildBookPdf(
   }
 
   // after-each counts one step per maze (the solution is part of that step).
-  // at-end counts maze pages and solution pages separately. Text, image, and
-  // the thank-you page each count once.
+  // at-end counts each maze and each solution, even when four solutions share
+  // a sheet. Text, image, and the thank-you page each count once.
   const total = countExportSteps(pages, mode);
   let done = 0;
   let step = 0;
@@ -928,17 +992,28 @@ export async function buildBookPdf(
   }
 
   if (mode === 'at-end') {
-    for (let i = 0; i < mazes.length; i++) {
-      const { maze, markers } = mazes[i];
+    for (let i = 0; i < mazes.length; i += SOLUTIONS_PER_PAGE) {
+      const batch = mazes.slice(i, i + SOLUTIONS_PER_PAGE);
       pdf.addPage(fmt, 'portrait');
-      placeImage(
-        pdf,
-        renderToCanvas(maze, CELL, true, markers),
-        `Solution ${i + 1}`,
-      );
-      done++;
+      const frames = solutionFrames(pw, ph, batch.length);
+      const tiles = batch.map((item, j) => {
+        const cell = solutionRenderCell(item.maze, frames[j]);
+        return {
+          label: `Solution ${i + j + 1}`,
+          canvas: renderToCanvas(
+            item.maze,
+            cell,
+            true,
+            item.markers,
+            undefined,
+            solutionPaint(item.maze, cell, frames[j]),
+          ),
+        };
+      });
+      placeSolutionPage(pdf, tiles);
+      done += batch.length;
       onProgress(done, total);
-      if (i % 4 === 0) await tick();
+      await tick();
     }
   }
 

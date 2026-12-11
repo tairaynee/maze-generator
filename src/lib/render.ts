@@ -10,6 +10,9 @@ export interface RenderOpts {
   bg?: string;
   lineWidth?: number;
   solution?: number[] | null;
+  /** Stroke width of the solution path, in canvas pixels. */
+  solutionWidth?: number;
+  solutionColor?: string;
   userPath?: number[] | null;
   markers?: Markers | null;
 }
@@ -211,7 +214,14 @@ export function drawMaze(
   }
 
   if (opts.solution && opts.solution.length > 1) {
-    strokePath(ctx, maze, opts.solution, cell, 'rgba(56,189,248,0.55)', Math.max(2, cell * 0.5));
+    strokePath(
+      ctx,
+      maze,
+      opts.solution,
+      cell,
+      opts.solutionColor ?? 'rgba(56,189,248,0.55)',
+      opts.solutionWidth ?? Math.max(2, cell * 0.5),
+    );
   }
   if (opts.userPath && opts.userPath.length > 1) {
     strokePath(ctx, maze, opts.userPath, cell, 'rgba(34,197,94,0.6)', Math.max(2, cell * 0.5));
@@ -237,14 +247,22 @@ export function drawMaze(
   drawMarker(ctx, maze, maze.end, maze.endOpen, mk?.end ?? null, cell, '#ef4444', true);
 }
 
+export interface SolutionPaint {
+  lineWidth?: number;
+  solutionWidth?: number;
+  solutionColor?: string;
+}
+
 /** Render to a fresh white canvas (for image / PDF export).
- *  Pass `title` to bake a heading above the maze. */
+ *  Pass `title` to bake a heading above the maze. `paint` overrides wall
+ *  and solution strokes; omitted fields keep the full-page defaults. */
 export function renderToCanvas(
   maze: Maze,
   cell: number,
   withSolution: boolean,
   markers: Markers | null,
   title?: string,
+  paint?: SolutionPaint,
 ): HTMLCanvasElement {
   const { width: mw, height: mh } = mazePixelSize(maze, cell);
   const titleH = title ? Math.max(48, cell * 3) : 0;
@@ -269,6 +287,9 @@ export function renderToCanvas(
     wall: '#0b1220',
     solution: withSolution ? solvePath(maze) : null,
     markers,
+    lineWidth: paint?.lineWidth,
+    solutionWidth: paint?.solutionWidth,
+    solutionColor: paint?.solutionColor,
   });
   return canvas;
 }
